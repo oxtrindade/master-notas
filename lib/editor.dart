@@ -363,7 +363,10 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
         ],
       ),
-      body: SingleChildScrollView(
+      body: Column(
+        children: [
+          Expanded(
+            child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -423,10 +426,11 @@ class _EditorScreenState extends State<EditorScreen> {
             ),
           ],
         ),
-      ),
-      bottomNavigationBar: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [_formatBar(cs), _toolbar(cs)],
+            ),
+          ),
+          _formatBar(cs),
+          _toolbar(cs),
+        ],
       ),
     );
   }
