@@ -9,7 +9,7 @@ import 'sync_screen.dart';
 import 'trash.dart';
 import 'util.dart';
 
-const String kAppVersion = '1.5.1';
+const String kAppVersion = '1.6.0';
 
 /// Tela de configurações no estilo do Samsung Notes (One UI):
 /// fundo cinza, grupos brancos de cantos bem arredondados.

@@ -44,6 +44,7 @@ class Block {
   bool checked;
   List<Stroke> strokes;
   double aspect; // altura / largura do desenho
+  List<dynamic>? rich; // formatação do texto (ver rich.dart)
 
   Block({
     String? id,
@@ -52,6 +53,7 @@ class Block {
     this.checked = false,
     List<Stroke>? strokes,
     this.aspect = 1.0,
+    this.rich,
   })  : id = id ?? newId(),
         strokes = strokes ?? <Stroke>[];
 
@@ -62,6 +64,7 @@ class Block {
         'k': checked,
         's': strokes.map((s) => s.toJson()).toList(),
         'a': aspect,
+        if (rich != null && rich!.isNotEmpty) 'r': rich,
       };
 
   factory Block.fromJson(Map<String, dynamic> j) => Block(
@@ -76,6 +79,7 @@ class Block {
             .map<Stroke>((e) => Stroke.fromJson(e as Map<String, dynamic>))
             .toList(),
         aspect: ((j['a'] as num?) ?? 1.0).toDouble(),
+        rich: j['r'] as List?,
       );
 }
 

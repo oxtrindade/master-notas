@@ -1,14 +1,20 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'dialogs.dart';
 import 'drawing.dart';
 import 'models.dart';
+import 'rich.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'util.dart';
+
+class _Poker extends ChangeNotifier {
+  void poke() => notifyListeners();
+}
 
 class EditorScreen extends StatefulWidget {
   final NotesStore store;
@@ -30,7 +36,8 @@ class _EditorScreenState extends State<EditorScreen> {
   late Note note;
   late final TextEditingController _title;
   final FocusNode _titleFocus = FocusNode();
-  final Map<String, TextEditingController> _ctrls = {};
+  final Map<String, RichController> _ctrls = {};
+  final _Poker _bar = _Poker();
   final Map<String, FocusNode> _focus = {};
   String? _lastFocus;
   Timer? _timer;
@@ -60,6 +67,7 @@ class _EditorScreenState extends State<EditorScreen> {
     }
     _title.dispose();
     _titleFocus.dispose();
+    _bar.dispose();
     for (final c in _ctrls.values) {
       c.dispose();
     }
@@ -71,13 +79,28 @@ class _EditorScreenState extends State<EditorScreen> {
 
   // ------------------------------------------------------------ utilidades
 
-  TextEditingController _ctl(Block b) =>
-      _ctrls.putIfAbsent(b.id, () => TextEditingController(text: b.text));
+  RichController _ctl(Block b) => _ctrls.putIfAbsent(b.id, () {
+        final c = RichController(text: b.text, rich: b.rich);
+        c.addListener(_poke);
+        return c;
+      });
+
+  void _poke() {
+    if (!mounted) return;
+    if (WidgetsBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _bar.poke();
+      });
+    } else {
+      _bar.poke();
+    }
+  }
 
   FocusNode _fn(Block b) => _focus.putIfAbsent(b.id, () {
         final f = FocusNode();
         f.addListener(() {
           if (f.hasFocus) _lastFocus = b.id;
+          _poke();
         });
         return f;
       });
@@ -186,12 +209,14 @@ class _EditorScreenState extends State<EditorScreen> {
   void _onCheckChanged(Block b, String v) {
     if (!v.contains('\n')) {
       b.text = v;
+      b.rich = _ctl(b).encode();
       _changed();
       return;
     }
     final i = v.indexOf('\n');
     final before = v.substring(0, i);
     final after = v.substring(i + 1).replaceAll('\n', ' ');
+    final afterRich = _ctl(b).encode(i + 1);
     if (before.trim().isEmpty && after.trim().isEmpty) {
       // Enter em item vazio: sai da lista
       final c = _ctl(b);
@@ -200,6 +225,7 @@ class _EditorScreenState extends State<EditorScreen> {
         selection: TextSelection.collapsed(offset: 0),
       );
       b.text = '';
+      b.rich = null;
       setState(() => b.type = BlockType.text);
       _focusLater(b);
       _changed();
@@ -211,7 +237,8 @@ class _EditorScreenState extends State<EditorScreen> {
       selection: TextSelection.collapsed(offset: before.length),
     );
     b.text = before;
-    final nb = Block(type: BlockType.check, text: after);
+    b.rich = c.encode();
+    final nb = Block(type: BlockType.check, text: after, rich: afterRich);
     setState(() {
       final idx = note.blocks.indexOf(b);
       note.blocks.insert(idx + 1, nb);
@@ -397,7 +424,10 @@ class _EditorScreenState extends State<EditorScreen> {
           ],
         ),
       ),
-      bottomNavigationBar: _toolbar(cs),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [_formatBar(cs), _toolbar(cs)],
+      ),
     );
   }
 
@@ -431,6 +461,7 @@ class _EditorScreenState extends State<EditorScreen> {
         ),
         onChanged: (v) {
           b.text = v;
+          b.rich = _ctl(b).encode();
           _changed();
         },
       ),
@@ -553,6 +584,209 @@ class _EditorScreenState extends State<EditorScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  // ------------------------------------------------------- formatação
+
+  static const List<int> _textColors = [
+    0xFF212121, 0xFFE53935, 0xFFFB8C00, 0xFF43A047, 0xFF1E88E5,
+    0xFF8E24AA, 0xFF6D4C41, 0xFF9E9E9E, 0xFFFFFFFF,
+  ];
+  static const List<int> _bgColors = [
+    0xFFFFF59D, 0xFFA5D6A7, 0xFF90CAF9, 0xFFF48FB1,
+    0xFFFFCC80, 0xFFCE93D8, 0xFFB0BEC5,
+  ];
+  static const List<List<Object>> _sizes = [
+    ['Pequeno', 13],
+    ['Normal', 0],
+    ['Médio', 22],
+    ['Grande', 28],
+    ['Enorme', 36],
+  ];
+
+  Block? _formatTarget() {
+    final b = _focusedBlock();
+    if (b == null || b.type == BlockType.draw) return null;
+    return b;
+  }
+
+  void _toggleFlag(int flag) {
+    final b = _formatTarget();
+    if (b == null) return;
+    final c = _ctl(b);
+    if (c.toggleFlag(flag)) {
+      b.rich = c.encode();
+      _changed();
+    }
+    _poke();
+  }
+
+  void _applyFmt(Block b, Fmt Function(Fmt) fn) {
+    final c = _ctl(b);
+    if (c.applyFmt(fn)) {
+      b.rich = c.encode();
+      _changed();
+    }
+    _fn(b).requestFocus();
+    _poke();
+  }
+
+  Future<int?> _palette(String title, List<int> colors) {
+    return showModalBottomSheet<int>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title,
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 14),
+              Wrap(
+                spacing: 14,
+                runSpacing: 14,
+                children: [
+                  GestureDetector(
+                    onTap: () => Navigator.pop(ctx, 0),
+                    child: Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: cardBorder(ctx), width: 1.5),
+                      ),
+                      child: const Icon(Icons.format_color_reset, size: 22),
+                    ),
+                  ),
+                  for (final c in colors)
+                    GestureDetector(
+                      onTap: () => Navigator.pop(ctx, c),
+                      child: Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: Color(c),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: cardBorder(ctx), width: 1.5),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickTextColor() async {
+    final b = _formatTarget();
+    if (b == null) return;
+    final c = await _palette('Cor do texto', _textColors);
+    if (c == null || !mounted) return;
+    _applyFmt(b, (f) => f.copyWith(color: c));
+  }
+
+  Future<void> _pickHighlight() async {
+    final b = _formatTarget();
+    if (b == null) return;
+    final c = await _palette('Cor de destaque', _bgColors);
+    if (c == null || !mounted) return;
+    _applyFmt(b, (f) => f.copyWith(bg: c));
+  }
+
+  Future<void> _pickSize() async {
+    final b = _formatTarget();
+    if (b == null) return;
+    final cur = _ctl(b).current().size;
+    final v = await showModalBottomSheet<int>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final o in _sizes)
+              ListTile(
+                title: Text(
+                  o[0] as String,
+                  style: TextStyle(fontSize: (o[1] as int) == 0 ? 17 : (o[1] as int).toDouble()),
+                ),
+                trailing: cur == (o[1] as int) ? const Icon(Icons.check) : null,
+                onTap: () => Navigator.pop(ctx, o[1] as int),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (v == null || !mounted) return;
+    _applyFmt(b, (f) => f.copyWith(size: v));
+  }
+
+  Widget _formatBar(ColorScheme cs) {
+    return ListenableBuilder(
+      listenable: _bar,
+      builder: (context, _) {
+        final b = _formatTarget();
+        final anyFocus = _focus.values.any((f) => f.hasFocus);
+        if (b == null || !anyFocus) return const SizedBox.shrink();
+        final cur = _ctl(b).current();
+
+        Widget flag(IconData icon, String tip, int f) => IconButton(
+              tooltip: tip,
+              icon: Icon(icon),
+              isSelected: cur.has(f),
+              style: IconButton.styleFrom(
+                backgroundColor: cur.has(f) ? kAccent.withAlpha(45) : null,
+                foregroundColor: cur.has(f) ? kAccent : null,
+              ),
+              onPressed: () => _toggleFlag(f),
+            );
+
+        return Material(
+          color: cs.surface,
+          child: ExcludeFocus(
+            child: Container(
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: cs.onSurface.withAlpha(25)),
+                ),
+              ),
+              height: 46,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                children: [
+                  flag(Icons.format_bold, 'Negrito', kBold),
+                  flag(Icons.format_italic, 'Itálico', kItalic),
+                  flag(Icons.format_underlined, 'Sublinhado', kUnder),
+                  flag(Icons.strikethrough_s, 'Tachado', kStrike),
+                  IconButton(
+                    tooltip: 'Tamanho da fonte',
+                    icon: const Icon(Icons.format_size),
+                    onPressed: _pickSize,
+                  ),
+                  IconButton(
+                    tooltip: 'Cor do texto',
+                    icon: Icon(Icons.format_color_text,
+                        color: cur.color != 0 ? Color(cur.color) : null),
+                    onPressed: _pickTextColor,
+                  ),
+                  IconButton(
+                    tooltip: 'Cor de destaque',
+                    icon: Icon(Icons.format_color_fill,
+                        color: cur.bg != 0 ? Color(cur.bg) : null),
+                    onPressed: _pickHighlight,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 

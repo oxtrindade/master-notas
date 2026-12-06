@@ -13,6 +13,10 @@ Bloco de notas para Android inspirado no Samsung Notes, feito em Flutter.
 Obs.: só zips com nome `VERSAO-*.zip` são aplicados. A pasta `.github` e a pasta `ci` nunca são alteradas pelo zip; se o `build.yml` mudar, edite-o à mão no GitHub.
 O número da versão vem do `pubspec.yaml` (linha `version:`).
 
+## Formatação de texto (1.6.0)
+
+Ao escrever, aparece uma barra acima do teclado: **negrito, itálico, sublinhado, tachado, tamanho da fonte, cor do texto e cor de destaque**. Selecione um trecho e toque no botão; sem seleção, vale para o que você digitar a seguir. Funciona em texto e em itens de lista. A formatação vai junto no backup e na sincronização.
+
 ## Widget com qualquer nota (1.5.1)
 
 O widget agora aceita qualquer nota (texto, lista ou desenho). Em notas de lista, tocar no item marca/desmarca.
